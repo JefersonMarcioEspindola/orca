@@ -249,40 +249,67 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
     inventory.end(oldListing)
     await expect(restartLegacyWsl()).rejects.toThrow(CODEX_WINDOWS_RESTART_KEPT_RUNNING)
     const stoppedPtyIds: string[] = []
+    const prepareCalls: {
+      useSelectedAccount: boolean | undefined
+      hasAccountRestart: boolean
+    }[] = []
     const postStopDeps: PtySpawnIpcDeps = {
       ...deps,
       stopReplacedPty: async (ptyId) => {
         stoppedPtyIds.push(ptyId)
       },
-      prepareCodexResumeHome: ({ providerSession, accountRestart }) =>
-        providerSession
+      prepareCodexResumeHome: ({ providerSession, accountRestart, useSelectedAccount }) => {
+        prepareCalls.push({
+          useSelectedAccount,
+          hasAccountRestart: Boolean(accountRestart)
+        })
+        if (!providerSession) {
+          return null
+        }
+        return accountRestart
           ? {
               providerSession,
               preparation: (async () => {
-                await accountRestart?.stop()
+                await accountRestart.stop()
                 throw new Error(CODEX_WINDOWS_RESTART_UNAVAILABLE)
               })()
             }
-          : null
-    }
-    const postStopError = await runPtyIpcSpawn(postStopDeps, {
-      cols: 80,
-      rows: 24,
-      launchAgent: 'codex',
-      command: `codex resume ${id}`,
-      replacesPtyId: 'pty-host',
-      resumeProviderSession: {
-        key: 'session_id',
-        id,
-        transcriptPath: `\\\\?\\D:\\.codex\\sessions\\2026\\12\\04\\rollout-2026-12-04T00-00-00-${id}.jsonl`
+          : {
+              providerSession,
+              preparation: Promise.resolve({ outcome: 'resume', codexHomePath: 'D:\\.codex' })
+            }
       }
-    }).catch((error: unknown) => error)
-    expect(stoppedPtyIds).toEqual(['pty-host'])
-    expect(postStopError).toBeInstanceOf(Error)
-    if (!(postStopError instanceof Error)) {
-      throw new Error('Expected post-stop refusal error')
     }
-    expect(postStopError.message).toBe(CODEX_WINDOWS_RESTART_UNAVAILABLE)
+    const providerSpawn = vi
+      .spyOn(getLocalPtyProvider(), 'spawn')
+      .mockRejectedValueOnce(new Error('Reached replacement provider spawn'))
+    try {
+      const postStopResult = await runPtyIpcSpawn(postStopDeps, {
+        cols: 80,
+        rows: 24,
+        launchAgent: 'codex',
+        command: `codex resume ${id}`,
+        replacesPtyId: 'pty-host',
+        resumeProviderSession: {
+          key: 'session_id',
+          id,
+          transcriptPath: `\\\\?\\D:\\.codex\\sessions\\2026\\12\\04\\rollout-2026-12-04T00-00-00-${id}.jsonl`
+        }
+      }).catch((error: unknown) => error)
+      expect(stoppedPtyIds).toEqual(['pty-host'])
+      expect(prepareCalls).toEqual([
+        { useSelectedAccount: true, hasAccountRestart: true },
+        { useSelectedAccount: false, hasAccountRestart: false }
+      ])
+      expect(providerSpawn).toHaveBeenCalledTimes(1)
+      expect(postStopResult).toBeInstanceOf(Error)
+      if (!(postStopResult instanceof Error)) {
+        throw new Error('Expected sentinel spawn error')
+      }
+      expect(postStopResult.message).toBe('Reached replacement provider spawn')
+    } finally {
+      providerSpawn.mockRestore()
+    }
   } finally {
     Object.defineProperty(process, 'platform', { configurable: true, value: realPlatform })
     runtimeProof.mockRestore()

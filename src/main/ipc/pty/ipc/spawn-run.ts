@@ -33,7 +33,7 @@ import type { PreparedCodexResumeHome } from '../host-env/codex-resume'
 async function replacePty(
   ctx: ReturnType<typeof createPtyIpcSpawnState>,
   replacesPtyId: string
-): Promise<PreparedCodexResumeHome | null> {
+): Promise<{ prepared: PreparedCodexResumeHome | null } | null> {
   const { deps, args } = ctx
   let stopStarted = false
   const stop = async () => {
@@ -90,29 +90,38 @@ async function replacePty(
       }
     }
   })
+  const fallbackOldSession = (): { prepared: PreparedCodexResumeHome | null } => ({
+    prepared: deps.prepareCodexResumeHome({
+      launchAgent: 'codex',
+      providerSession,
+      target: { runtime: 'host' },
+      launchEnv: args.env,
+      useSelectedAccount: false
+    })
+  })
   try {
     if (!prepared || (await prepared.preparation)?.outcome !== 'resume' || !ctx.replacedPaneOwner) {
-      throw new Error(
-        stopStarted ? CODEX_WINDOWS_RESTART_UNAVAILABLE : CODEX_WINDOWS_RESTART_KEPT_RUNNING
-      )
+      if (stopStarted) {
+        return fallbackOldSession()
+      }
+      throw new Error(CODEX_WINDOWS_RESTART_KEPT_RUNNING)
     }
   } catch (error) {
-    if (
-      !stopStarted &&
-      error instanceof Error &&
-      error.message === CODEX_WINDOWS_RESTART_UNAVAILABLE
-    ) {
+    if (stopStarted) {
+      // The old PTY is already stopped: restart the old session instead of stranding a dead pane.
+      return fallbackOldSession()
+    }
+    if (error instanceof Error && error.message === CODEX_WINDOWS_RESTART_UNAVAILABLE) {
       throw new Error(CODEX_WINDOWS_RESTART_KEPT_RUNNING)
     }
     throw error
   }
-  return prepared
+  return { prepared }
 }
 
 export async function runPtyIpcSpawn(deps: PtySpawnIpcDeps, request: PtySpawnIpcArgs) {
   const args = { ...request, sessionId: normalizePtySpawnSessionId(request.sessionId) }
   const ctx = createPtyIpcSpawnState(deps, args)
-  let preparedCodexRestart: PreparedCodexResumeHome | null = null
   const admit = () => {
     triggerPtySpawnPushTargetMaterialization(deps, args)
     return checkPtyIpcLaunchPane(ctx)
@@ -141,12 +150,6 @@ export async function runPtyIpcSpawn(deps: PtySpawnIpcDeps, request: PtySpawnIpc
       }
       await preparePtyIpcSpawnPreflight(ctx)
       await assemblePtyIpcSpawnEnv(ctx)
-      if (
-        preparedCodexRestart &&
-        (!ctx.codexResumeHomeSelected || ctx.launchCommand !== args.command)
-      ) {
-        throw new Error(CODEX_WINDOWS_RESTART_UNAVAILABLE)
-      }
       await preparePtyIpcQoderCommand(ctx)
       await buildPtyIpcSpawnOptions(ctx)
     },
@@ -200,10 +203,10 @@ export async function runPtyIpcSpawn(deps: PtySpawnIpcDeps, request: PtySpawnIpc
     ...(args.replacesPtyId !== undefined
       ? {
           replace: async () => {
-            preparedCodexRestart = await replacePty(ctx, args.replacesPtyId!)
+            const preparedCodexRestart = await replacePty(ctx, args.replacesPtyId!)
             if (preparedCodexRestart) {
-              // This spawn already prepared the selected home under the replacement reservation.
-              ctx.deps = { ...deps, prepareCodexResumeHome: () => preparedCodexRestart }
+              // This spawn already prepared the home under the replacement reservation.
+              ctx.deps = { ...deps, prepareCodexResumeHome: () => preparedCodexRestart.prepared }
             }
             await admit()
           }

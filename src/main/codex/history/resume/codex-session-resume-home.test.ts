@@ -74,6 +74,36 @@ describe('resolveTrustedCodexSessionResumeHome', () => {
     expect(realpath).not.toHaveBeenCalledWith(join(wslHome, 'sessions'))
   })
 
+  it('prefers the selected-account home over list order on canonical junction fallback', async () => {
+    const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'orca-codex-junction-rank-')))
+    tempRoots.push(root)
+    const physicalSessions = join(root, 'shared-sessions')
+    const rollout = join('2026', '12', '04', 'rollout-a.jsonl')
+    const physicalPath = join(physicalSessions, rollout)
+    mkdirSync(join(physicalPath, '..'), { recursive: true })
+    writeFileSync(physicalPath, '{}\n')
+    const systemHome = join(root, 'system-home')
+    const selectedHome = join(root, 'selected-home')
+    mkdirSync(systemHome)
+    mkdirSync(selectedHome)
+    symlinkSync(physicalSessions, join(systemHome, 'sessions'), 'junction')
+    symlinkSync(physicalSessions, join(selectedHome, 'sessions'), 'junction')
+
+    await expect(
+      findTrustedCodexSessionResume({
+        sessionId: 'session-a',
+        transcriptPath: process.platform === 'win32' ? `\\\\?\\${physicalPath}` : physicalPath,
+        trustedCodexHomes: [systemHome, selectedHome],
+        getSelectedAccountCodexHome: () => selectedHome,
+        systemCodexHomePath: systemHome,
+        sharedRuntimeCodexHomePath: null
+      })
+    ).resolves.toEqual({
+      homePath: selectedHome,
+      transcriptPath: join(selectedHome, 'sessions', rollout)
+    })
+  })
+
   it('rejects unsafe or unrelated Windows namespace paths before probing files', async () => {
     const fileIsRegular = vi.fn((): boolean => true)
     const trustedCodexHomes = ['C:\\Users\\Example\\.codex']

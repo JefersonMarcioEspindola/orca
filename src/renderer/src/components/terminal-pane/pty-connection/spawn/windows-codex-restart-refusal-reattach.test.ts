@@ -13,6 +13,7 @@ const { storeState, toastError, requestTerminalPaneRecovery } = vi.hoisted(() =>
       }
     >
     codexRestartNoticeByPtyId: Record<string, { restartRequested?: true; dismissed?: true }>
+    reopenCodexRestartPrompt: ReturnType<typeof vi.fn>
     dismissCodexRestartNotices: ReturnType<typeof vi.fn>
     replaceTerminalLayoutPanePtyId: ReturnType<typeof vi.fn>
   } = {
@@ -20,6 +21,13 @@ const { storeState, toastError, requestTerminalPaneRecovery } = vi.hoisted(() =>
     tabsByWorktree: {},
     terminalLayoutsByTabId: {},
     codexRestartNoticeByPtyId: {},
+    reopenCodexRestartPrompt: vi.fn((ptyId: string) => {
+      const notice = state.codexRestartNoticeByPtyId[ptyId]
+      if (notice?.restartRequested) {
+        const { restartRequested: _restartRequested, ...kept } = notice
+        state.codexRestartNoticeByPtyId[ptyId] = kept
+      }
+    }),
     dismissCodexRestartNotices: vi.fn((ptyIds: string[]) => {
       for (const id of ptyIds) {
         if (state.codexRestartNoticeByPtyId[id]) {
@@ -210,8 +218,10 @@ describe('Windows Codex restart refusal recovery', () => {
     expect(spawnMock.mock.calls[1]?.[0]?.replacesPtyId).toBeUndefined()
     expect(session.reportError).not.toHaveBeenCalled()
     expect(session.deps.consumeSuppressedPtyExit).toHaveBeenCalledWith(OLD_PTY_ID)
-    expect(storeState.codexRestartNoticeByPtyId[OLD_PTY_ID]?.dismissed).toBe(true)
-    expect(forgetStalePanesMock).toHaveBeenCalledWith({ ptyIds: [OLD_PTY_ID] })
+    expect(storeState.reopenCodexRestartPrompt).toHaveBeenCalledWith(OLD_PTY_ID)
+    expect(storeState.dismissCodexRestartNotices).not.toHaveBeenCalled()
+    expect(storeState.codexRestartNoticeByPtyId[OLD_PTY_ID]).toEqual({})
+    expect(forgetStalePanesMock).not.toHaveBeenCalled()
     expect(toastError).toHaveBeenCalledWith(windowsCodexRestartRefusalText(), {
       id: 'codex-restart-shared-windows-history'
     })

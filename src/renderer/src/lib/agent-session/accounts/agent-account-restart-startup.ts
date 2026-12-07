@@ -52,8 +52,7 @@ type AccountRestartPane = {
 type AccountRestartTarget = Pick<AccountRestartPane, 'worktreeId' | 'shellOverride'>
 
 export function showWindowsCodexRestartRefusal(ptyId: string): true {
-  useAppStore.getState().dismissCodexRestartNotices([ptyId])
-  void window.api.codexAccounts?.forgetStalePanes?.({ ptyIds: [ptyId] }).catch(() => {})
+  useAppStore.getState().reopenCodexRestartPrompt(ptyId)
   toast.error(windowsCodexRestartRefusalText(), { id: 'codex-restart-shared-windows-history' })
   return true
 }
@@ -61,7 +60,7 @@ export function showWindowsCodexRestartRefusal(ptyId: string): true {
 export function windowsCodexRestartRefusalText(t = translate): string {
   return t(
     'terminal.codexRestart.sharedWindowsHistory',
-    'Orca can’t safely restart Codex with shared history on Windows. Close any other Codex using this conversation, then try Restart again.'
+    'Orca can’t safely restart Codex with shared history on Windows. Try Restart again, or open a new Codex pane on the selected account.'
   )
 }
 

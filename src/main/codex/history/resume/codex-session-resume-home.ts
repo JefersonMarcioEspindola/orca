@@ -68,6 +68,7 @@ async function resolveExistingRolloutPath(
 async function resolveTrustedCodexSessionResume(args: {
   transcriptPath: string | undefined
   trustedCodexHomes: readonly string[]
+  canonicalHomes?: () => readonly string[]
   fileIsRegular?: (filePath: string) => boolean
 }): Promise<{ homePath: string; transcriptPath: string } | null> {
   const persistedPath = args.transcriptPath?.trim()
@@ -96,7 +97,10 @@ async function resolveTrustedCodexSessionResume(args: {
   }
   return args.fileIsRegular
     ? null
-    : resolveCanonicalCodexSessionResume(persistedPath, args.trustedCodexHomes)
+    : resolveCanonicalCodexSessionResume(
+        persistedPath,
+        args.canonicalHomes ? args.canonicalHomes() : args.trustedCodexHomes
+      )
 }
 
 function isLocalAbsolutePath(path: string): boolean {
@@ -259,7 +263,10 @@ export async function findTrustedCodexSessionResume(args: {
 }): Promise<{ homePath: string; transcriptPath: string } | null> {
   if (args.transcriptPath?.trim()) {
     // Rejected provenance must not fall back to a same-ID rollout under another account.
-    return resolveTrustedCodexSessionResume(args)
+    return resolveTrustedCodexSessionResume({
+      ...args,
+      canonicalHomes: () => rankTrustedCodexHomesForRescan(args)
+    })
   }
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(args.sessionId)) {
     return null
