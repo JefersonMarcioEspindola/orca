@@ -54,14 +54,18 @@ async function replacePty(
     await stop()
     return null
   }
+  const providerSession = normalizeAgentProviderSession(args.resumeProviderSession)
+  if (!providerSession) {
+    await stop()
+    return null
+  }
   const owner = await readCodexRestartOwner(replacesPtyId)
   if (owner.wsl) {
     await stop()
     return null
   }
-  const providerSession = normalizeAgentProviderSession(args.resumeProviderSession)
   if (
-    !providerSession?.transcriptPath ||
+    !providerSession.transcriptPath ||
     !THREAD_LOCK_NAME.test(`${providerSession.id}.lock`) ||
     !args.command ||
     dropAgentResumeArgvFromCommand({ command: args.command, agent: 'codex', providerSession })

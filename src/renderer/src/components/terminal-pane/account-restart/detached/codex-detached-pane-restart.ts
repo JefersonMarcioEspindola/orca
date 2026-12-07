@@ -7,7 +7,6 @@ import {
   buildFreshAccountRestartStartup,
   buildPaneAccountRestartStartup,
   CODEX_WINDOWS_RESTART_UNAVAILABLE,
-  refuseUnverifiedWindowsCodexRestart,
   showWindowsCodexRestartRefusal
 } from '@/lib/agent-session/accounts/agent-account-restart-startup'
 import { isForeignMachineCodexPtyId } from '@/lib/agent-session/accounts/codex-pane-selection-lane'
@@ -147,7 +146,7 @@ async function executeDetachedCodexPaneRestart(
   }
   if (!leafId) {
     // Why: Claude and agy cannot resume without a leaf's session, and a fresh one would lose the conversation.
-    if (agent !== 'codex' || refuseUnverifiedWindowsCodexRestart(agent, ptyId)) {
+    if (agent !== 'codex') {
       return
     }
     // Without a usable layout leaf, stop the old PTY and let the next mount run Codex startup.

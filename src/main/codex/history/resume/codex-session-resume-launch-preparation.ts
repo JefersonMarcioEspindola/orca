@@ -151,7 +151,9 @@ export function createCodexSessionResumeLaunchPreparation(deps: {
             writerDirs.length === 0 ||
             (await probeWindowsCodexThreadWriter(writerDirs, threadIds, 'wait')) !== 'idle'
           ) {
-            throw new Error(CODEX_WINDOWS_RESTART_UNAVAILABLE)
+            // The old PTY is already stopped: resume the old session in its origin home instead of stranding the pane.
+            await prepareCodexPinnedLaunchHome(sessionSource.homePath, systemHomePath)
+            return sessionSource.homePath
           }
         }
         let migrated = { useRealCodexHome: false }

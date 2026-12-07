@@ -26177,7 +26177,7 @@
   },
   "terminal": {
     "codexRestart": {
-      "sharedWindowsHistory": "Orca can’t safely restart Codex with shared history on Windows."
+      "sharedWindowsHistory": "Orca can’t safely restart Codex with shared history on Windows. Close any other Codex using this conversation, then try Restart again."
     },
     "recentImages": {
       "pasted": "Pasted image",

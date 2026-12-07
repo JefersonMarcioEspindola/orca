@@ -66,6 +66,55 @@ it.each(['original writer is unproven', 'destination lock folder is a file'])(
   }
 )
 
+it('restarts the old session in its original home when the post-stop lock wait fails', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'orca-codex-post-stop-wait-'))
+  vi.stubEnv('ORCA_USER_DATA_PATH', dataDir)
+  const probe = vi
+    .spyOn(writerLocks, 'startCodexThreadLockProbe')
+    .mockResolvedValueOnce({ answer: 'held' })
+    .mockResolvedValueOnce(null)
+  let stops = 0
+  try {
+    const home = join(dataDir, 'codex')
+    const target = join(dataDir, 'target')
+    const day = join(home, 'sessions', '2026', '12', '04')
+    const id = '00000000-0000-4000-8000-000000000726'
+    const transcriptPath = join(day, `rollout-2026-12-04T00-00-00-${id}.jsonl`)
+    await mkdir(day, { recursive: true })
+    await writeFile(transcriptPath, '{}\n')
+    await mkdir(join(home, writerLocks.WRITER_LOCKS))
+    await mkdir(target)
+    const { prepareCodexSessionResumeForLaunch } = createCodexSessionResumeLaunchPreparation({
+      getSettings: () => getDefaultSettings(dataDir),
+      getRuntimeHome: () => ({
+        getHostCodexHomePathsForSessionDiscovery: () => [home],
+        getRetainedHostCodexHookHomePaths: () => [home],
+        isHostSystemDefaultRealHomeSelected: () => false,
+        prepareAccountHistoryForPinnedHome: async () => {},
+        resolveSelectedHostAccountCodexHomePathForResume: () => target
+      })
+    })
+    await expect(
+      prepareCodexSessionResumeForLaunch({
+        providerSession: { key: 'session_id', id, transcriptPath },
+        target: { runtime: 'host' },
+        useSelectedAccount: true,
+        accountRestart: {
+          ptyId: 'pty-old',
+          stop: async () => {
+            stops += 1
+          }
+        }
+      })
+    ).resolves.toMatchObject({ outcome: 'resume', codexHomePath: home })
+    expect(stops).toBe(1)
+  } finally {
+    probe.mockRestore()
+    vi.unstubAllEnvs()
+    await rm(dataDir, { recursive: true, force: true })
+  }
+})
+
 it('keeps the old native Windows Codex PTY when its resume cannot be verified', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'orca-codex-restart-'))
   const realPlatform = process.platform
@@ -117,20 +166,28 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
       }
     }
     const id = '00000000-0000-4000-8000-000000000726'
-    for (const resumeProviderSession of [
-      undefined,
-      {
-        key: 'session_id' as const,
-        id,
-        transcriptPath: `\\\\?\\D:\\.codex\\sessions\\2026\\12\\04\\rollout-2026-12-04T00-00-00-${id}.jsonl`
-      }
-    ]) {
+    const recordedSession = {
+      key: 'session_id' as const,
+      id,
+      transcriptPath: `\\\\?\\D:\\.codex\\sessions\\2026\\12\\04\\rollout-2026-12-04T00-00-00-${id}.jsonl`
+    }
+    // No recorded conversation restarts fresh on the new account just like main.
+    await expect(
+      runPtyIpcSpawn(deps, {
+        cols: 80,
+        rows: 24,
+        launchAgent: 'codex',
+        command: 'codex',
+        replacesPtyId: 'pty-host'
+      })
+    ).rejects.toThrow('Old PTY reached the replacement stop')
+    for (const resumeProviderSession of [{ key: 'session_id' as const, id }, recordedSession]) {
       await expect(
         runPtyIpcSpawn(deps, {
           cols: 80,
           rows: 24,
           launchAgent: 'codex',
-          command: resumeProviderSession ? `codex resume ${id}` : 'codex',
+          command: `codex resume ${id}`,
           replacesPtyId: 'pty-old',
           resumeProviderSession
         })
@@ -141,9 +198,10 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
         cols: 80,
         rows: 24,
         launchAgent: 'codex',
-        command: 'codex',
+        command: `codex resume ${id}`,
         shellOverride: 'wsl.exe',
-        replacesPtyId: 'pty-host'
+        replacesPtyId: 'pty-host',
+        resumeProviderSession: recordedSession
       })
     ).rejects.toThrow(CODEX_WINDOWS_RESTART_KEPT_RUNNING)
     await expect(
@@ -151,9 +209,10 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
         cols: 80,
         rows: 24,
         launchAgent: 'codex',
-        command: 'codex',
+        command: `codex resume ${id}`,
         shellOverride: 'powershell.exe',
-        replacesPtyId: 'pty-wsl'
+        replacesPtyId: 'pty-wsl',
+        resumeProviderSession: recordedSession
       })
     ).rejects.toThrow('Old PTY reached the replacement stop')
     for (const replacesPtyId of ['pty-legacy-host', 'pty-missing-runtime']) {
@@ -162,9 +221,10 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
           cols: 80,
           rows: 24,
           launchAgent: 'codex',
-          command: 'codex',
+          command: `codex resume ${id}`,
           shellOverride: 'wsl.exe',
-          replacesPtyId
+          replacesPtyId,
+          resumeProviderSession: recordedSession
         })
       ).rejects.toThrow(CODEX_WINDOWS_RESTART_KEPT_RUNNING)
     }
@@ -173,9 +233,10 @@ it('keeps the old native Windows Codex PTY when its resume cannot be verified', 
         cols: 80,
         rows: 24,
         launchAgent: 'codex',
-        command: 'codex',
+        command: `codex resume ${id}`,
         shellOverride: 'powershell.exe',
-        replacesPtyId: 'pty-legacy-wsl'
+        replacesPtyId: 'pty-legacy-wsl',
+        resumeProviderSession: recordedSession
       })
     await expect(restartLegacyWsl()).rejects.toThrow('Old PTY reached the replacement stop')
     const oldListing = inventory.begin()

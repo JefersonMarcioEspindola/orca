@@ -27,8 +27,6 @@ import { resolveStartupShell } from '../../../../../shared/agent-launch/startup/
 import type { AppState } from '@/store/types'
 import type { AccountRestartAgent } from '@/store/terminals/terminal-contracts'
 import type { ProjectExecutionRuntimeResolution } from '../../../../../shared/execution-host/project-execution-runtime'
-import { getRendererAppPlatform } from '@/app-shell/platform/renderer-app-platform'
-import { isForeignMachineCodexPtyId } from './codex-pane-selection-lane'
 import { toast } from 'sonner'
 import { translate } from '@/i18n/i18n'
 
@@ -53,22 +51,6 @@ type AccountRestartPane = {
 
 type AccountRestartTarget = Pick<AccountRestartPane, 'worktreeId' | 'shellOverride'>
 
-export function refuseUnverifiedWindowsCodexRestart(
-  agent: AccountRestartAgent,
-  ptyId: string
-): boolean {
-  const state = useAppStore.getState()
-  if (
-    agent !== 'codex' ||
-    getRendererAppPlatform() !== 'win32' ||
-    isForeignMachineCodexPtyId(ptyId) ||
-    state.settings?.codexShareHistoryAcrossAccounts === false
-  ) {
-    return false
-  }
-  return showWindowsCodexRestartRefusal(ptyId)
-}
-
 export function showWindowsCodexRestartRefusal(ptyId: string): true {
   useAppStore.getState().dismissCodexRestartNotices([ptyId])
   void window.api.codexAccounts?.forgetStalePanes?.({ ptyIds: [ptyId] }).catch(() => {})
@@ -79,7 +61,7 @@ export function showWindowsCodexRestartRefusal(ptyId: string): true {
 export function windowsCodexRestartRefusalText(t = translate): string {
   return t(
     'terminal.codexRestart.sharedWindowsHistory',
-    'Orca can’t safely restart Codex with shared history on Windows.'
+    'Orca can’t safely restart Codex with shared history on Windows. Close any other Codex using this conversation, then try Restart again.'
   )
 }
 
